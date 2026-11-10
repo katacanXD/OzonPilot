@@ -63,3 +63,50 @@ func TestCalculateProductRowStatusesAndSupply(t *testing.T) {
 		t.Errorf("ожидался статус %s (приоритет 4), получено %s (%d)", StatusOK, okRow.OverallStatus, okRow.Priority)
 	}
 }
+
+// TestCalculateProductRowRounding проверяет математическое округление поставки:
+// дробная часть меньше 0.5 уходит вниз, 0.5 и больше — вверх.
+func TestCalculateProductRowRounding(t *testing.T) {
+	clusters := []string{"Москва"}
+	// 30 дней продаж, 31 день запаса (25 + 3 страховки).
+	const targetDays, leadTime = 28, 3.0
+
+	cases := []struct {
+		name        string
+		periodSales float64
+		stock       int
+		wantSupply  int
+	}{
+		// 1 продажа за 30 дней: 31/30 = 1.033 → 1 (ceil давал 2).
+		{"1 продажа за 30 дней", 1, 0, 1},
+		// 2 продажи за 30 дней: 62/30 = 2.067 → 2 (ceil давал 3).
+		{"2 продажи за 30 дней", 2, 0, 2},
+		// 14 продаж за 30 дней: 434/30 = 14.467 → 14 (ceil давал 15).
+		{"14 продаж за 30 дней", 14, 0, 14},
+		// 15 продаж за 30 дней: 465/30 = 15.5 → 16 (половина вверх).
+		{"15 продаж за 30 дней", 15, 0, 16},
+		// 20 продаж за 30 дней: 620/30 = 20.667 → 21.
+		{"20 продаж за 30 дней", 20, 0, 21},
+		// Остаток 1, спрос 1.033 → дефицит 0.033 → 0, поставки нет.
+		{"дефицит 0.033 округляется в 0", 1, 1, 0},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			row := CalculateProductRow(
+				"OFFER", "Товар", 10,
+				map[string]int{"Москва": tc.stock},
+				map[string]float64{"Москва": tc.periodSales / 30},
+				map[string]float64{"Москва": tc.periodSales},
+				clusters, targetDays, leadTime,
+			)
+			if row.TotalSupply != tc.wantSupply {
+				t.Errorf("ожидалась поставка %d, получено %d", tc.wantSupply, row.TotalSupply)
+			}
+			// Нулевая поставка не должна давать статус NEEDS_FBO.
+			if tc.wantSupply == 0 && row.OverallStatus == StatusNeedsFBO {
+				t.Errorf("поставка 0, но статус %s", row.OverallStatus)
+			}
+		})
+	}
+}
