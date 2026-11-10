@@ -64,6 +64,8 @@ func PrintSummaryTable(rows []domain.ProductSupplyRow, selectedClusters []string
 		header.WriteString(fmt.Sprintf("\tОЦЕНКА (%d ДН, ₽)", domain.DefaultStorageForecastDays))
 		separator.WriteString("\t-----------------")
 	}
+	header.WriteString("\tОСТАТОК")
+	separator.WriteString("\t-------")
 	for _, c := range selectedClusters {
 		fmt.Fprintf(&header, "\t%s (ПРОДАЖИ | ОСТ / ПОСТ)", truncate(c, 35))
 		separator.WriteString("\t------------------------")
@@ -91,6 +93,7 @@ func PrintSummaryTable(rows []domain.ProductSupplyRow, selectedClusters []string
 		} else {
 			fmt.Fprintf(&line, "\t%.2f", r.StorageForecast)
 		}
+		fmt.Fprintf(&line, "\t%d", r.TotalFBOStock)
 		for _, c := range selectedClusters {
 			cd := r.ClusterData[c]
 			fmt.Fprintf(&line, "\t%.0f | %d / %d", cd.PeriodSales, cd.StockFBO, cd.Supply)

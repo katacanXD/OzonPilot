@@ -80,6 +80,7 @@ func TestExportToExcelColumns(t *testing.T) {
 	foundPlacement := false
 	foundSpent := false
 	foundForecast := false
+	foundAllStock := false
 	wantForecastHeader := fmt.Sprintf("Оценка за %d дн. (₽)", domain.DefaultStorageForecastDays)
 	for _, h := range headerRowValues {
 		switch h {
@@ -89,6 +90,8 @@ func TestExportToExcelColumns(t *testing.T) {
 			foundSpent = true
 		case wantForecastHeader:
 			foundForecast = true
+		case "Остаток FBO по всем складам":
+			foundAllStock = true
 		}
 	}
 
@@ -101,6 +104,14 @@ func TestExportToExcelColumns(t *testing.T) {
 	if !foundForecast {
 		t.Errorf("колонка %q не найдена в заголовках: %v", wantForecastHeader, headerRowValues)
 	}
+	if !foundAllStock {
+		t.Errorf("колонка «Остаток FBO по всем складам» не найдена в заголовках: %v", headerRowValues)
+	}
+	// Значение сводной колонки — сумма остатков по всем складам, а не по
+	// выбранным кластерам.
+	if got := allRows[firstDataRow-1][6]; got != "20" {
+		t.Errorf("остаток по всем складам = %q, ожидалось «20»", got)
+	}
 
 	// Первые две колонки полосы групп пустые: подпись «Хранение» стоит над
 	// размещением и деньгами.
@@ -109,7 +120,7 @@ func TestExportToExcelColumns(t *testing.T) {
 	}
 
 	// Продажи считаются в штуках: формат целый, без «20,0».
-	salesStyleID, err := f.GetCellStyle(sheetName, "G3")
+	salesStyleID, err := f.GetCellStyle(sheetName, "H3")
 	if err != nil {
 		t.Fatalf("GetCellStyle(G3): %v", err)
 	}
@@ -192,18 +203,18 @@ func TestExportToExcelColors(t *testing.T) {
 	defer func() { _ = f.Close() }()
 
 	// У каждого кластера своя гамма: заголовок блока и его ячейки данных.
-	moscow := cellFill(t, f, "G3")
-	petersburg := cellFill(t, f, "J3")
+	moscow := cellFill(t, f, "H3")
+	petersburg := cellFill(t, f, "K3")
 	if moscow != strings.ToUpper(paletteFor(0).body) || petersburg != strings.ToUpper(paletteFor(1).body) {
 		t.Errorf("ячейки кластеров окрашены не по своей гамме: Москва=%q, СПб=%q", moscow, petersburg)
 	}
 	if moscow == petersburg {
 		t.Errorf("блоки кластеров должны быть разного цвета, получен %q", moscow)
 	}
-	if got := cellFill(t, f, "G2"); got != strings.ToUpper(paletteFor(0).header) {
+	if got := cellFill(t, f, "H2"); got != strings.ToUpper(paletteFor(0).header) {
 		t.Errorf("заголовок блока Москва окрашен в %q, ожидался %q", got, paletteFor(0).header)
 	}
-	if got := cellFill(t, f, "I3"); got != strings.ToUpper(clusterPalettes[0].accent) {
+	if got := cellFill(t, f, "J3"); got != strings.ToUpper(clusterPalettes[0].accent) {
 		t.Errorf("колонка «Поставка FBO» окрашена в %q, ожидался акцент %q", got, clusterPalettes[0].accent)
 	}
 
@@ -277,17 +288,17 @@ func TestExportToExcelOzonForecastColumns(t *testing.T) {
 		t.Fatalf("failed to read rows: %v", err)
 	}
 	header := allRows[headerRow-1]
-	if len(header) < 11 {
-		t.Fatalf("ожидалось 11 колонок, получено %d: %v", len(header), header)
+	if len(header) < 12 {
+		t.Fatalf("ожидалось 12 колонок, получено %d: %v", len(header), header)
 	}
 	// Колонки Ozon идут после прошлых списаний, блоки кластеров сдвинуты.
 	if header[3] != "Списано за хранение (₽)" || header[4] != "Прогноз Ozon на 28 дн. (₽)" || header[5] != "Прогноз Ozon до конца месяца (₽)" {
 		t.Errorf("колонки прогноза Ozon не на своих местах: %v", header)
 	}
-	if header[6] != "Продажи всего за 28 дней (шт)" || header[7] != "Продажи за 28 дней FBS и FBO" {
-		t.Errorf("колонка «Продажи всего» и блок кластера не на своих местах: %v", header)
+	if header[6] != "Продажи всего за 28 дней (шт)" || header[7] != "Остаток FBO по всем складам" || header[8] != "Продажи за 28 дней FBS и FBO" {
+		t.Errorf("колонки «Продажи всего», «Остаток» и блок кластера не на своих местах: %v", header)
 	}
-	if header[10] != "Статус" {
+	if header[11] != "Статус" {
 		t.Errorf("последняя колонка должна быть статусом: %v", header)
 	}
 	// Обе колонки прогноза — деньги, поэтому изменяемые суммы подсвечены.
@@ -417,7 +428,10 @@ func TestExportToExcelLayout(t *testing.T) {
 	if got := allRows[groupRow-1][5]; got != "Продажи" {
 		t.Errorf("над колонкой всего ожидалась подпись «Продажи», получено %q", got)
 	}
-	if got := allRows[groupRow-1][6]; got != "Москва" {
+	if got := allRows[groupRow-1][6]; got != "Остаток" {
+		t.Errorf("над колонкой общего остатка ожидалась подпись «Остаток», получено %q", got)
+	}
+	if got := allRows[groupRow-1][7]; got != "Москва" {
 		t.Errorf("над блоком кластера ожидалось название кластера, получено %q", got)
 	}
 	if got := allRows[headerRow-1][0]; got != "Артикул (OfferID)" {
@@ -429,7 +443,7 @@ func TestExportToExcelLayout(t *testing.T) {
 
 	// Ширины: артикул и размещение шире, «Продажи всего» и продажи кластера —
 	// 12.63, остаток и поставка — 7.42, статус — 13.
-	statusColumn, err := excelize.ColumnNumberToName(10) // 6 базовых + 3 кластера + статус
+	statusColumn, err := excelize.ColumnNumberToName(11) // 7 базовых + 3 кластера + статус
 	if err != nil {
 		t.Fatalf("ColumnNumberToName: %v", err)
 	}
@@ -437,7 +451,7 @@ func TestExportToExcelLayout(t *testing.T) {
 	// а показывает её после пересчёта через пиксели.
 	widths := map[string]float64{
 		"A": 24, "B": 8, "C": 19.26, "D": 11.84, "E": 11.21,
-		"F": 12.63, "G": 12.63, "H": 7.42, "I": 7.42,
+		"F": 12.63, "G": 12.63, "H": 12.63, "I": 7.42, "J": 7.42,
 		statusColumn: 13,
 	}
 	for column, displayed := range widths {
@@ -494,22 +508,22 @@ func TestLayoutFor(t *testing.T) {
 		{
 			"без наличия, оценка",
 			false, false,
-			columnLayout{fbs: 2, placement: 3, cost: 4, forecast1: 5, total: 6},
+			columnLayout{fbs: 2, placement: 3, cost: 4, forecast1: 5, total: 6, allStock: 7},
 		},
 		{
 			"без наличия, прогноз Ozon",
 			false, true,
-			columnLayout{fbs: 2, placement: 3, cost: 4, forecast1: 5, forecast2: 6, total: 7},
+			columnLayout{fbs: 2, placement: 3, cost: 4, forecast1: 5, forecast2: 6, total: 7, allStock: 8},
 		},
 		{
 			"с наличием, оценка",
 			true, false,
-			columnLayout{external: 2, fbs: 3, placement: 4, cost: 5, forecast1: 6, total: 7},
+			columnLayout{external: 2, fbs: 3, placement: 4, cost: 5, forecast1: 6, total: 7, allStock: 8},
 		},
 		{
 			"с наличием, прогноз Ozon",
 			true, true,
-			columnLayout{external: 2, fbs: 3, placement: 4, cost: 5, forecast1: 6, forecast2: 7, total: 8},
+			columnLayout{external: 2, fbs: 3, placement: 4, cost: 5, forecast1: 6, forecast2: 7, total: 8, allStock: 9},
 		},
 	}
 
