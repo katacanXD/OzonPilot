@@ -1,5 +1,6 @@
-// Package stocktable читает наличие из Google-таблицы продавца: колонка
-// «Офис» листа, ссылка на который сохранена в config.yaml.
+// Package stocktable читает Google-таблицу продавца: наличие из колонки
+// «Офис» и штрихкод EAN13 из колонки «Штрихкод EAN13». Ссылка на лист
+// сохраняется в config.yaml.
 package stocktable
 
 import (
@@ -27,12 +28,18 @@ var (
 	articleHeaders = []string{"артикул wb/ozon", "артикул ozon", "артикул", "offer_id", "offer id"}
 	stockHeader    = "офис"
 	nameHeader     = "название"
+	// barcodeHeader ищется по подписи, а не по букве H: вставка столбца в лист
+	// не должна молча подменить штрихкоды чужими числами.
+	barcodeHeader = "штрихкод ean13"
 )
 
-// Table — наличие по артикулам и названиям товаров.
+// Table — наличие и штрихкоды по артикулам и названиям товаров.
 type Table struct {
-	byOffer map[string]domain.ExternalStockCell
-	byName  map[string]domain.ExternalStockCell
+	byOffer        map[string]domain.ExternalStockCell
+	byName         map[string]domain.ExternalStockCell
+	barcodeByOffer map[string]string
+	barcodeByName  map[string]string
+	hasBarcode     bool // в шапке листа была колонка «Штрихкод EAN13»
 }
 
 // ExportURL приводит ссылку на лист Google к адресу CSV. Уже готовый адрес
@@ -129,11 +136,11 @@ func parseCSV(r io.Reader) (*Table, error) {
 		return nil, fmt.Errorf("не удалось разобрать CSV таблицы: %w", err)
 	}
 
-	headerRow, article, stock, name := -1, -1, -1, -1
+	headerRow, article, stock, name, barcode := -1, -1, -1, -1, -1
 	for i := 0; i < len(rows) && i < 5; i++ {
-		a, s, n := findColumns(rows[i])
+		a, s, n, b := findColumns(rows[i])
 		if a >= 0 && s >= 0 {
-			headerRow, article, stock, name = i, a, s, n
+			headerRow, article, stock, name, barcode = i, a, s, n, b
 			break
 		}
 	}
@@ -142,19 +149,32 @@ func parseCSV(r io.Reader) (*Table, error) {
 	}
 
 	table := &Table{
-		byOffer: make(map[string]domain.ExternalStockCell),
-		byName:  make(map[string]domain.ExternalStockCell),
+		byOffer:        make(map[string]domain.ExternalStockCell),
+		byName:         make(map[string]domain.ExternalStockCell),
+		barcodeByOffer: make(map[string]string),
+		barcodeByName:  make(map[string]string),
+		hasBarcode:     barcode >= 0,
 	}
 	for _, row := range rows[headerRow+1:] {
+		offerKey := normalise(cellAt(row, article))
+		nameKey := normalise(cellAt(row, name))
+
+		// Штрихкод не зависит от наличия: строка с пустой колонкой «Офис»
+		// всё равно даёт код, иначе он потеряется.
+		if code := cellAt(row, barcode); code != "" {
+			putFirst(table.barcodeByOffer, offerKey, code)
+			putFirst(table.barcodeByName, nameKey, code)
+		}
+
 		cell, ok := parseCell(cellAt(row, stock))
 		if !ok {
 			continue
 		}
-		if key := normalise(cellAt(row, article)); key != "" {
-			table.byOffer[key] = cell
+		if offerKey != "" {
+			table.byOffer[offerKey] = cell
 		}
-		if key := normalise(cellAt(row, name)); key != "" {
-			table.byName[key] = cell
+		if nameKey != "" {
+			table.byName[nameKey] = cell
 		}
 	}
 	if len(table.byOffer) == 0 && len(table.byName) == 0 {
@@ -163,8 +183,8 @@ func parseCSV(r io.Reader) (*Table, error) {
 	return table, nil
 }
 
-func findColumns(header []string) (article, stock, name int) {
-	article, stock, name = -1, -1, -1
+func findColumns(header []string) (article, stock, name, barcode int) {
+	article, stock, name, barcode = -1, -1, -1, -1
 	for i, cell := range header {
 		h := normalise(cell)
 		switch {
@@ -174,9 +194,11 @@ func findColumns(header []string) (article, stock, name int) {
 			stock = i
 		case name < 0 && h == nameHeader:
 			name = i
+		case barcode < 0 && h == barcodeHeader:
+			barcode = i
 		}
 	}
-	return article, stock, name
+	return article, stock, name, barcode
 }
 
 // parseCell разбирает ячейку: пустая — данных нет; целое — число; иначе текст
@@ -201,16 +223,46 @@ func (t *Table) Lookup(offerID, name string) (domain.ExternalStockCell, bool) {
 	return cell, ok
 }
 
-// Apply проставляет наличие строкам отчёта и возвращает число совпадений.
+// Barcode ищет штрихкод EAN13 по артикулу, затем по названию товара.
+func (t *Table) Barcode(offerID, name string) (string, bool) {
+	if code, ok := t.barcodeByOffer[normalise(offerID)]; ok {
+		return code, true
+	}
+	code, ok := t.barcodeByName[normalise(name)]
+	return code, ok
+}
+
+// HasBarcodeColumn сообщает, была ли в листе колонка «Штрихкод EAN13»: без неё
+// отчёт строится без столбца, но об этом стоит сказать в заметке.
+func (t *Table) HasBarcodeColumn() bool {
+	return t.hasBarcode
+}
+
+// Apply проставляет наличие и штрихкоды строкам отчёта и возвращает число
+// совпадений по наличию.
 func (t *Table) Apply(rows []domain.ProductSupplyRow) int {
 	matched := 0
 	for i := range rows {
+		if code, ok := t.Barcode(rows[i].OfferID, rows[i].Name); ok {
+			rows[i].Barcode = code
+		}
 		if cell, ok := t.Lookup(rows[i].OfferID, rows[i].Name); ok {
 			rows[i].ExternalStock = &cell
 			matched++
 		}
 	}
 	return matched
+}
+
+// putFirst запоминает первое значение: при дубле артикула в листе побеждает
+// верхняя строка, как и у наличия.
+func putFirst(m map[string]string, key, value string) {
+	if key == "" {
+		return
+	}
+	if _, ok := m[key]; !ok {
+		m[key] = value
+	}
 }
 
 // normalise убирает различия, из-за которых артикулы не совпадут: регистр,

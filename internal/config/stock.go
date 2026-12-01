@@ -17,7 +17,7 @@ const maxStockAttempts = 3
 // флагом -ask-stock. Сохраняется готовый адрес CSV, а не исходная ссылка.
 func AskStockURL(cfg *AppConfig, in io.Reader, out io.Writer) error {
 	reader := bufio.NewReader(in)
-	fmt.Fprintln(out, `Добавить в отчёт столбец «Наличие "Офис"» из Google-таблицы?`)
+	fmt.Fprintln(out, `Добавить в отчёт столбцы «Штрихкод EAN13» и «Наличие "Офис"» из Google-таблицы?`)
 	fmt.Fprintln(out, "Вставьте ссылку на лист или введите n, чтобы больше не спрашивать:")
 	if cfg.StockURL != "" {
 		fmt.Fprintf(out, "Сейчас: %s\n", cfg.StockURL)

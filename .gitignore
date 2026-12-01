@@ -47,6 +47,7 @@ node_modules/
 .check/
 .verify*/
 .smoke/
+.gocache/
 
 .github/
 

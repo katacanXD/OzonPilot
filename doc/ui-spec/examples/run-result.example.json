@@ -1,0 +1,201 @@
+{
+  "contract": 1,
+  "ok": true,
+  "generated_at": "2026-11-10T20:14:02+03:00",
+  "app": {
+    "name": "OzonPilot",
+    "version": "1.0.0",
+    "go_version": "go1.26"
+  },
+  "params": {
+    "mode": "online",
+    "window_days": 28,
+    "window_raw": "28",
+    "target_days": 25,
+    "target_raw": "25",
+    "clusters": ["Москва", "Санкт-Петербург"],
+    "clusters_all": false,
+    "placement_file": "C:\\Users\\Иван\\Downloads\\Стоимость размещения по товарам.xlsx",
+    "offline_file": null,
+    "report_timeout_min": 5,
+    "debug": false
+  },
+  "report": {
+    "path": "C:\\Users\\Иван\\AppData\\Local\\OzonPilot\\reports\\ozon_supply_2026-11-10_20-14-02.xlsx",
+    "file_name": "ozon_supply_2026-11-10_20-14-02.xlsx",
+    "sheets": ["Поставки", "Общая информация", "Легенда"]
+  },
+  "summary": {
+    "rows": 4,
+    "out_of_stock": 1,
+    "needs_fbo": 1,
+    "needs_fbs": 1,
+    "ok": 1,
+    "total_fbo_stock": 14,
+    "paid_storage_items": 2,
+    "storage_spent": 2799.4,
+    "storage_spent_without_fbo": 1429,
+    "ozon_forecast_28": 1997,
+    "ozon_forecast_month": 3805,
+    "storage_estimate_30": 0,
+    "has_ozon_forecast": true,
+    "placement_loaded": true,
+    "stock_loaded": true
+  },
+  "columns": [
+    {
+      "id": "offer_id",
+      "title": "Артикул (OfferID)",
+      "group": null,
+      "kind": "text",
+      "format": null,
+      "cluster": null
+    },
+    {
+      "id": "external_stock",
+      "title": "Наличие \"Офис\"",
+      "group": null,
+      "kind": "auto",
+      "format": "#,##0",
+      "cluster": null
+    },
+    {
+      "id": "fbs_stock",
+      "title": "Остаток FBS",
+      "group": null,
+      "kind": "int",
+      "format": "#,##0",
+      "cluster": null
+    },
+    {
+      "id": "placement",
+      "title": "Размещение FBO",
+      "group": null,
+      "kind": "text",
+      "format": null,
+      "cluster": null
+    },
+    {
+      "id": "storage_cost",
+      "title": "Списано за хранение (₽)",
+      "group": "Хранение",
+      "kind": "money",
+      "format": "#,##0.00",
+      "cluster": null
+    },
+    {
+      "id": "forecast_28",
+      "title": "Прогноз Ozon на 28 дн. (₽)",
+      "group": "Хранение",
+      "kind": "money",
+      "format": "#,##0.00",
+      "cluster": null
+    },
+    {
+      "id": "forecast_month",
+      "title": "Прогноз Ozon до конца месяца (₽)",
+      "group": "Хранение",
+      "kind": "money",
+      "format": "#,##0.00",
+      "cluster": null
+    },
+    {
+      "id": "total_sales",
+      "title": "Продажи всего за 28 дней (шт)",
+      "group": "Продажи",
+      "kind": "int",
+      "format": "#,##0",
+      "cluster": null
+    },
+    {
+      "id": "total_fbo_stock",
+      "title": "Остаток FBO по всем складам",
+      "group": "Остаток",
+      "kind": "int",
+      "format": "#,##0",
+      "cluster": null
+    },
+    {
+      "id": "cluster:0:sales",
+      "title": "Продажи за 28 дней FBS и FBO",
+      "group": "Москва",
+      "kind": "int",
+      "format": "#,##0",
+      "cluster": "Москва"
+    },
+    {
+      "id": "cluster:0:stock",
+      "title": "Остаток FBO",
+      "group": "Москва",
+      "kind": "int",
+      "format": "#,##0",
+      "cluster": "Москва"
+    },
+    {
+      "id": "cluster:0:supply",
+      "title": "Поставка FBO на 25 дней",
+      "group": "Москва",
+      "kind": "int",
+      "format": "#,##0",
+      "cluster": "Москва"
+    },
+    {
+      "id": "cluster:1:sales",
+      "title": "Продажи за 28 дней FBS и FBO",
+      "group": "Санкт-Петербург",
+      "kind": "int",
+      "format": "#,##0",
+      "cluster": "Санкт-Петербург"
+    },
+    {
+      "id": "cluster:1:stock",
+      "title": "Остаток FBO",
+      "group": "Санкт-Петербург",
+      "kind": "int",
+      "format": "#,##0",
+      "cluster": "Санкт-Петербург"
+    },
+    {
+      "id": "cluster:1:supply",
+      "title": "Поставка FBO на 25 дней",
+      "group": "Санкт-Петербург",
+      "kind": "int",
+      "format": "#,##0",
+      "cluster": "Санкт-Петербург"
+    },
+    {
+      "id": "status",
+      "title": "Статус",
+      "group": "Оценка",
+      "kind": "text",
+      "format": null,
+      "cluster": null
+    }
+  ],
+  "rows": [
+    ["LUGGAGE-RACK-03", null, 0, "-", 1429, 0, 0, 56, 0, 56, 0, 56, 0, 0, 0, "OUT_OF_STOCK"],
+    ["FILTER-AIR-01", 5, 2, "Платно", 1250.4, 1947, 3745, 30, 4, 20, 4, 32, 10, 0, 11, "NEEDS_FBO"],
+    ["RELAY-04", null, 0, "Платно", 120, 50, 60, 2, 10, 2, 10, 0, 0, 0, 0, "NEEDS_FBS"],
+    ["BRAKE-PAD-02", null, 0, "-", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "OK"]
+  ],
+  "info": [
+    { "label": "Дата и время отчёта", "value": "10.11.2026 20:14" },
+    { "label": "Позиций в отчёте", "value": "4" },
+    { "label": "Кластеры в отчёте", "value": "Москва, Санкт-Петербург" },
+    { "label": "Окно продаж", "value": "28 дней (14.10.2026 – 10.11.2026)" },
+    { "label": "Остаток FBO по всем складам, шт", "value": "14" },
+    { "label": "Платное хранение, шт", "value": "2" },
+    { "label": "Списано за хранение, ₽", "value": "2 799" },
+    { "label": "из них без остатка на FBO, ₽", "value": "1 429" },
+    { "label": "Прогноз Ozon на 28 дн., ₽", "value": "1 997" },
+    { "label": "Прогноз Ozon до конца месяца, ₽", "value": "3 805" },
+    { "label": "Закончилось (OUT_OF_STOCK), шт", "value": "1" },
+    { "label": "Данные о размещении", "value": "получены из Ozon" },
+    { "label": "Наличие \"Офис\"", "value": "загружено из Google-таблицы" }
+  ],
+  "notes": {
+    "placement": "",
+    "stock": ""
+  },
+  "error": null
+}
