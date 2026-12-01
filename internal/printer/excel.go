@@ -58,6 +58,7 @@ type columnLayout struct {
 	forecast1 int
 	forecast2 int // 0, если прогноза Ozon в отчёте нет
 	total     int
+	allStock  int // остаток FBO по всем складам, выбранным и нет
 	status    int
 }
 
@@ -75,6 +76,7 @@ func layoutFor(withStock, hasOzonForecast bool) columnLayout {
 		l.forecast2 = l.forecast1 + 1
 		l.total = l.forecast2 + 1
 	}
+	l.allStock = l.total + 1
 	return l
 }
 
@@ -231,7 +233,7 @@ func ExportToExcel(rows []domain.ProductSupplyRow, selectedClusters []string, no
 	}
 
 	layout := layoutFor(hasExternalStock(rows), hasOzonForecast(rows))
-	layout.status = layout.total + len(selectedClusters)*3 + 1
+	layout.status = layout.allStock + len(selectedClusters)*3 + 1
 	columnCount := layout.status
 	lastColumn, err := excelize.ColumnNumberToName(columnCount)
 	if err != nil {
@@ -348,6 +350,7 @@ type reportSummary struct {
 	paid, outOfStock        int
 	spent, soldOutSpent     float64
 	forecast, forecastMonth float64
+	totalStock              int
 	hasOzonForecast         bool
 }
 
@@ -361,6 +364,7 @@ func summarize(rows []domain.ProductSupplyRow) reportSummary {
 			s.outOfStock++
 		}
 		s.spent += row.StorageCost
+		s.totalStock += row.TotalFBOStock
 		if row.TotalFBOStock == 0 {
 			s.soldOutSpent += row.StorageCost
 		}
@@ -426,6 +430,7 @@ func writeSummarySheet(
 		{"Позиций в отчёте", fmt.Sprintf("%d", len(rows))},
 		{"Кластеры в отчёте", strings.Join(clusters, ", ")},
 		{"Окно продаж", windowLabel(windowDays)},
+		{"Остаток FBO по всем складам, шт", fmt.Sprintf("%d", s.totalStock)},
 		{"Платное хранение, шт", fmt.Sprintf("%d", s.paid)},
 		{"Списано за хранение, ₽", formatRub(s.spent)},
 	}
@@ -563,6 +568,7 @@ func buildHeaders(clusters []string, layout columnLayout, windowDays int) []stri
 		headers = append(headers, fmt.Sprintf("Оценка за %d дн. (₽)", domain.DefaultStorageForecastDays))
 	}
 	headers = append(headers, fmt.Sprintf("Продажи всего за %s (шт)", daysLabel(windowDays)))
+	headers = append(headers, "Остаток FBO по всем складам")
 	for range clusters {
 		headers = append(headers,
 			// Кластер уже подписан в полосе групп выше, поэтому в заголовках
@@ -617,7 +623,8 @@ func writeHeaders(
 		return err
 	}
 
-	// «Продажи всего» оформлена отдельно от кластеров.
+	// «Продажи всего» и «Остаток по всем складам» оформлены отдельно от
+	// кластеров: это сводные колонки, а не блок конкретного кластера.
 	totalCell, err := excelize.CoordinatesToCellName(layout.total, groupRow)
 	if err != nil {
 		return fmt.Errorf("не удалось определить ячейку Excel: %w", err)
@@ -626,6 +633,17 @@ func writeHeaders(
 		return fmt.Errorf("не удалось записать заголовок группы Excel: %w", err)
 	}
 	if err := applyStyle(file, styles, sheet, totalCell, totalCell, totalBand); err != nil {
+		return err
+	}
+
+	allStockCell, err := excelize.CoordinatesToCellName(layout.allStock, groupRow)
+	if err != nil {
+		return fmt.Errorf("не удалось определить ячейку Excel: %w", err)
+	}
+	if err := file.SetCellValue(sheet, allStockCell, "Остаток"); err != nil {
+		return fmt.Errorf("не удалось записать заголовок группы Excel: %w", err)
+	}
+	if err := applyStyle(file, styles, sheet, allStockCell, allStockCell, totalBand); err != nil {
 		return err
 	}
 
@@ -644,11 +662,11 @@ func writeHeaders(
 	}
 
 	for i, cluster := range clusters {
-		from, err := excelize.CoordinatesToCellName(layout.total+1+i*3, groupRow)
+		from, err := excelize.CoordinatesToCellName(layout.allStock+1+i*3, groupRow)
 		if err != nil {
 			return fmt.Errorf("не удалось определить ячейку Excel: %w", err)
 		}
-		to, err := excelize.CoordinatesToCellName(layout.total+3+i*3, groupRow)
+		to, err := excelize.CoordinatesToCellName(layout.allStock+3+i*3, groupRow)
 		if err != nil {
 			return fmt.Errorf("не удалось определить ячейку Excel: %w", err)
 		}
@@ -682,10 +700,14 @@ func writeHeaders(
 		switch {
 		case col == layout.status:
 			spec.fill = colorTitle
-		case col > layout.total:
-			// «Продажи всего» (col == layout.total) в шапке остается таким же
-			// синим, как остальные колонки: выделяется только тело.
-			spec.fill = paletteFor((col - layout.total - 1) / 3).header
+		case col == layout.allStock:
+			// «Остаток» — сводная колонка, а не блок кластера.
+			spec.fill = colorBaseHeader
+		case col > layout.allStock:
+			// «Продажи всего» (col == layout.total) и «Остаток» (col ==
+			// layout.allStock) в шапке остаются синими, как остальные колонки:
+			// выделяется только тело.
+			spec.fill = paletteFor((col - layout.allStock - 1) / 3).header
 		}
 		cell, err := excelize.CoordinatesToCellName(col, headerRow)
 		if err != nil {
@@ -721,9 +743,16 @@ func buildColumnSpecs(clusters []string, layout columnLayout, columnCount int) [
 		specs[layout.forecast2] = moneySpec
 	}
 
-	// «Продажи всего» — штуки по всем кластерам и обеим схемам; оформлена
+	// «Продажи всего» и «Остаток по всем складам» — сводные колонки; оформлены
 	// отдельно от блоков кластеров.
 	specs[layout.total] = cellSpec{
+		fill:      colorTotalFill,
+		font:      colorTotalFont,
+		align:     "center",
+		bold:      true,
+		customFmt: "#,##0",
+	}
+	specs[layout.allStock] = cellSpec{
 		fill:      colorTotalFill,
 		font:      colorTotalFont,
 		align:     "center",
@@ -733,7 +762,7 @@ func buildColumnSpecs(clusters []string, layout columnLayout, columnCount int) [
 
 	for i := range clusters {
 		palette := paletteFor(i)
-		start := layout.total + 1 + i*3
+		start := layout.allStock + 1 + i*3
 		// Продажи считаются в штуках, поэтому формат целый: «10», а не «10,0».
 		specs[start] = cellSpec{fill: palette.body, font: palette.header, align: "center", customFmt: "#,##0"}
 		specs[start+1] = cellSpec{fill: palette.body, font: "000000", align: "center"}
@@ -780,7 +809,7 @@ func writeDataRows(
 		} else {
 			values = append(values, row.StorageForecast)
 		}
-		values = append(values, row.TotalPeriodSales)
+		values = append(values, row.TotalPeriodSales, row.TotalFBOStock)
 		for _, cluster := range clusters {
 			clusterData := row.ClusterData[cluster]
 			values = append(values, clusterData.PeriodSales, clusterData.StockFBO, clusterData.Supply)
@@ -867,6 +896,7 @@ func setLayout(file *excelize.File, clusters []string, layout columnLayout) erro
 		layout.cost:      11.84,
 		layout.forecast1: 11.21,
 		layout.total:     12.63,
+		layout.allStock:  12.63,
 	}
 	if layout.external > 0 {
 		widths[layout.external] = 9
@@ -887,7 +917,7 @@ func setLayout(file *excelize.File, clusters []string, layout columnLayout) erro
 	for i := range clusters {
 		// Первая колонка блока — заказы, две следующие — остаток и поставка.
 		for offset, width := range []float64{12.63, 7.42, 7.42} {
-			column, err := excelize.ColumnNumberToName(layout.total + 1 + i*3 + offset)
+			column, err := excelize.ColumnNumberToName(layout.allStock + 1 + i*3 + offset)
 			if err != nil {
 				return fmt.Errorf("не удалось определить колонку Excel: %w", err)
 			}
@@ -993,6 +1023,22 @@ func writeLegend(file *excelize.File, styles *styleCache, clusters []string, lay
 		"Продажи всего",
 		"Оформлена отдельной серой колонкой: она не относится ни к одному кластеру, поэтому и не в гамме кластеров",
 		tint(plain, cellTint{fill: colorTotalFill, font: colorTotalFont}, true),
+	); err != nil {
+		return err
+	}
+
+	row++
+	if err := writeRow(
+		"ОСТАТОК ПО ВСЕМ СКЛАДАМ",
+		"Колонка «Остаток FBO по всем складам» — суммарный остаток FBO по всем складам, включая невыбранные кластеры",
+		section,
+	); err != nil {
+		return err
+	}
+	if err := writeRow(
+		"Остаток FBO по всем складам",
+		"Сумма остатков FBO по всем складам; в отличие от блоков кластеров, учитывает и невыбранные кластеры",
+		plain,
 	); err != nil {
 		return err
 	}

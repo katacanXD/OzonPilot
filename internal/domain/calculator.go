@@ -37,8 +37,13 @@ func CalculateProductRow(
 		deficit := targetStock - float64(stockFBO)
 		recSupply := 0
 		if deficit > 0 {
-			recSupply = int(math.Ceil(deficit))
-			anyClusterNeedsFBO = true
+			// Округление математическое: 0.5 и выше — вверх, меньше 0.5 — вниз.
+			// Ceil давал +1 на любой дробной части, из-за чего медленные товары
+			// перезаказывались на единицу.
+			recSupply = int(math.Round(deficit))
+			if recSupply > 0 {
+				anyClusterNeedsFBO = true
+			}
 		}
 
 		totalSupply += recSupply
