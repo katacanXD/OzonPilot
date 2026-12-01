@@ -43,7 +43,7 @@ func TestExportToExcelColumns(t *testing.T) {
 	}
 
 	clusters := []string{"Москва", "Санкт-Петербург"}
-	filePath, err := ExportToExcel(rows, clusters, Notes{}, 28)
+	filePath, err := ExportToExcel(rows, clusters, Notes{}, 28, 25)
 	if err != nil {
 		t.Fatalf("ExportToExcel failed: %v", err)
 	}
@@ -187,7 +187,7 @@ func TestExportToExcelColors(t *testing.T) {
 	}
 
 	clusters := []string{"Москва", "Санкт-Петербург"}
-	filePath, err := ExportToExcel(rows, clusters, Notes{}, 28)
+	filePath, err := ExportToExcel(rows, clusters, Notes{}, 28, 25)
 	if err != nil {
 		t.Fatalf("ExportToExcel failed: %v", err)
 	}
@@ -268,7 +268,7 @@ func TestExportToExcelOzonForecastColumns(t *testing.T) {
 		},
 	}
 
-	filePath, err := ExportToExcel(rows, []string{"Москва"}, Notes{}, 28)
+	filePath, err := ExportToExcel(rows, []string{"Москва"}, Notes{}, 28, 25)
 	if err != nil {
 		t.Fatalf("ExportToExcel failed: %v", err)
 	}
@@ -298,6 +298,10 @@ func TestExportToExcelOzonForecastColumns(t *testing.T) {
 	if header[6] != "Продажи всего за 28 дней (шт)" || header[7] != "Остаток FBO по всем складам" || header[8] != "Продажи за 28 дней FBS и FBO" {
 		t.Errorf("колонки «Продажи всего», «Остаток» и блок кластера не на своих местах: %v", header)
 	}
+	// Горизонт поставки указан прямо в названии колонки.
+	if header[10] != "Поставка FBO на 25 дней" {
+		t.Errorf("колонка поставки должна содержать горизонт: %q", header[10])
+	}
 	if header[11] != "Статус" {
 		t.Errorf("последняя колонка должна быть статусом: %v", header)
 	}
@@ -318,7 +322,7 @@ func TestExportToExcelPlacementWarning(t *testing.T) {
 	}}
 	note := "данные о размещении Ozon не получены (таймаут отчета)"
 
-	filePath, err := ExportToExcel(rows, []string{"Москва"}, Notes{Placement: note}, 28)
+	filePath, err := ExportToExcel(rows, []string{"Москва"}, Notes{Placement: note}, 28, 25)
 	if err != nil {
 		t.Fatalf("ExportToExcel failed: %v", err)
 	}
@@ -375,7 +379,7 @@ func TestExportToExcelLayout(t *testing.T) {
 		ClusterData:   map[string]domain.ClusterStockData{"Москва": {PeriodSales: 1, StockFBO: 3}},
 	}}
 
-	filePath, err := ExportToExcel(rows, []string{"Москва"}, Notes{}, 28)
+	filePath, err := ExportToExcel(rows, []string{"Москва"}, Notes{}, 28, 25)
 	if err != nil {
 		t.Fatalf("ExportToExcel failed: %v", err)
 	}
@@ -441,8 +445,26 @@ func TestExportToExcelLayout(t *testing.T) {
 		t.Errorf("данные должны начинаться с третьей строки, получено %q", got)
 	}
 
+	// «Продажи всего» — пыльно-бирюзовая колонка: и шапка, и тело отличаются
+	// от синих общих колонок. Полоса групп над «Остатком» при этом остаётся синей.
+	if got := cellFill(t, f, "F1"); got != strings.ToUpper(colorTotalHeader) {
+		t.Errorf("полоса над «Продажи всего» окрашена в %q, ожидался %q", got, colorTotalHeader)
+	}
+	if got := cellFill(t, f, "G1"); got != strings.ToUpper(colorBaseHeader) {
+		t.Errorf("полоса над «Остатком» должна остаться синей: получено %q", got)
+	}
+	if got := cellFill(t, f, "F2"); got != strings.ToUpper(colorTotalHeader) {
+		t.Errorf("шапка «Продажи всего» окрашена в %q, ожидался %q", got, colorTotalHeader)
+	}
+	if got := cellFill(t, f, "F3"); got != strings.ToUpper(colorTotalFill) {
+		t.Errorf("тело «Продажи всего» окрашено в %q, ожидался %q", got, colorTotalFill)
+	}
+	if got := cellFill(t, f, "G3"); got != strings.ToUpper(colorAllStockFill) {
+		t.Errorf("тело «Остатка» должно остаться нейтральным: получено %q, ожидался %q", got, colorAllStockFill)
+	}
+
 	// Ширины: артикул и размещение шире, «Продажи всего» и продажи кластера —
-	// 12.63, остаток и поставка — 7.42, статус — 13.
+	// 12.63, остаток — 7.42, поставка — 9.5 (длинный заголовок с днями), статус — 13.
 	statusColumn, err := excelize.ColumnNumberToName(11) // 7 базовых + 3 кластера + статус
 	if err != nil {
 		t.Fatalf("ColumnNumberToName: %v", err)
@@ -451,7 +473,7 @@ func TestExportToExcelLayout(t *testing.T) {
 	// а показывает её после пересчёта через пиксели.
 	widths := map[string]float64{
 		"A": 24, "B": 8, "C": 19.26, "D": 11.84, "E": 11.21,
-		"F": 12.63, "G": 12.63, "H": 12.63, "I": 7.42, "J": 7.42,
+		"F": 12.63, "G": 12.63, "H": 12.63, "I": 7.42, "J": 9.5,
 		statusColumn: 13,
 	}
 	for column, displayed := range widths {
@@ -470,15 +492,22 @@ func TestExportToExcelLayout(t *testing.T) {
 		t.Fatalf("failed to read summary: %v", err)
 	}
 	found := false
+	foundTarget := false
 	for _, row := range summary {
 		for _, cell := range row {
 			if strings.Contains(cell, "Окно продаж") {
 				found = true
 			}
+			if strings.Contains(cell, "Целевой запас") {
+				foundTarget = true
+			}
 		}
 	}
 	if !found {
 		t.Error("на листе «Общая информация» нет окна продаж")
+	}
+	if !foundTarget {
+		t.Error("на листе «Общая информация» нет целевого запаса (горизонта поставки)")
 	}
 }
 
@@ -501,34 +530,44 @@ func cellFill(t *testing.T, f *excelize.File, cell string) string {
 
 func TestLayoutFor(t *testing.T) {
 	tests := []struct {
-		name            string
-		stock, forecast bool
-		want            columnLayout
+		name                     string
+		barcode, stock, forecast bool
+		want                     columnLayout
 	}{
 		{
-			"без наличия, оценка",
-			false, false,
+			"без штрихкода и наличия, оценка",
+			false, false, false,
 			columnLayout{fbs: 2, placement: 3, cost: 4, forecast1: 5, total: 6, allStock: 7},
 		},
 		{
-			"без наличия, прогноз Ozon",
-			false, true,
+			"без штрихкода и наличия, прогноз Ozon",
+			false, false, true,
 			columnLayout{fbs: 2, placement: 3, cost: 4, forecast1: 5, forecast2: 6, total: 7, allStock: 8},
 		},
 		{
 			"с наличием, оценка",
-			true, false,
+			false, true, false,
 			columnLayout{external: 2, fbs: 3, placement: 4, cost: 5, forecast1: 6, total: 7, allStock: 8},
 		},
 		{
 			"с наличием, прогноз Ozon",
-			true, true,
+			false, true, true,
 			columnLayout{external: 2, fbs: 3, placement: 4, cost: 5, forecast1: 6, forecast2: 7, total: 8, allStock: 9},
+		},
+		{
+			"только штрихкод, оценка",
+			true, false, false,
+			columnLayout{barcode: 2, fbs: 3, placement: 4, cost: 5, forecast1: 6, total: 7, allStock: 8},
+		},
+		{
+			"штрихкод и наличие, оценка",
+			true, true, false,
+			columnLayout{barcode: 2, external: 3, fbs: 4, placement: 5, cost: 6, forecast1: 7, total: 8, allStock: 9},
 		},
 	}
 
 	for _, tt := range tests {
-		if got := layoutFor(tt.stock, tt.forecast); got != tt.want {
+		if got := layoutFor(tt.barcode, tt.stock, tt.forecast); got != tt.want {
 			t.Errorf("%s: получено %+v, ожидалось %+v", tt.name, got, tt.want)
 		}
 	}
@@ -553,7 +592,7 @@ func TestExportToExcelExternalStock(t *testing.T) {
 		},
 	}
 
-	filePath, err := ExportToExcel(rows, []string{"Москва"}, Notes{}, 28)
+	filePath, err := ExportToExcel(rows, []string{"Москва"}, Notes{}, 28, 25)
 	if err != nil {
 		t.Fatalf("ExportToExcel failed: %v", err)
 	}
@@ -591,6 +630,175 @@ func TestExportToExcelExternalStock(t *testing.T) {
 	}
 }
 
+// Штрихкод из Google-таблицы идёт сразу после артикула и пишется текстом:
+// ведущий ноль EAN-13 при числовом формате пропал бы.
+func TestExportToExcelBarcode(t *testing.T) {
+	qty := 7
+	rows := []domain.ProductSupplyRow{
+		{
+			OfferID: "A-1", Name: "Первый", CurrentFBS: 2, OverallStatus: domain.StatusOK, Priority: 4,
+			Barcode:       "0200000000015",
+			ExternalStock: &domain.ExternalStockCell{Qty: &qty},
+			ClusterData:   map[string]domain.ClusterStockData{"Москва": {PeriodSales: 10, StockFBO: 3, Supply: 2}},
+		},
+		{
+			OfferID: "A-2", Name: "Второй", OverallStatus: domain.StatusOK, Priority: 4,
+			Barcode:     "4600000000016",
+			ClusterData: map[string]domain.ClusterStockData{"Москва": {}},
+		},
+		{
+			OfferID: "A-3", Name: "Третий", OverallStatus: domain.StatusOK, Priority: 4,
+			ExternalStock: &domain.ExternalStockCell{Text: "1 уценка"},
+			ClusterData:   map[string]domain.ClusterStockData{"Москва": {}},
+		},
+	}
+
+	filePath, err := ExportToExcel(rows, []string{"Москва"}, Notes{}, 28, 25)
+	if err != nil {
+		t.Fatalf("ExportToExcel failed: %v", err)
+	}
+	defer func() {
+		_ = os.Remove(filePath)
+		_ = os.Remove(filepath.Dir(filePath))
+	}()
+
+	f, err := excelize.OpenFile(filePath)
+	if err != nil {
+		t.Fatalf("failed to open generated excel: %v", err)
+	}
+	defer func() { _ = f.Close() }()
+
+	allRows, err := f.GetRows(sheetName)
+	if err != nil {
+		t.Fatalf("failed to read rows: %v", err)
+	}
+	header := allRows[headerRow-1]
+	if len(header) < 4 || header[1] != "Штрихкод EAN13" || header[2] != `Наличие "Офис"` || header[3] != "Остаток FBS" {
+		t.Fatalf("штрихкод должен стоять сразу после артикула, наличие — за ним: %v", header)
+	}
+	// Полоса групп сдвигается вместе с колонками: «Хранение» стоит над
+	// размещением, а не над штрихкодом.
+	group := allRows[groupRow-1]
+	if group[1] != "" || group[2] != "" || group[3] != "" {
+		t.Errorf("полоса групп над штрихкодом и наличием должна быть пустой: %v", group)
+	}
+	if got := group[4]; got != "Хранение" {
+		t.Errorf("над размещением ожидалась подпись «Хранение», получено %q", got)
+	}
+
+	// Ведущий ноль сохраняется только у текстовой ячейки.
+	if got := allRows[firstDataRow-1][1]; got != "0200000000015" {
+		t.Errorf("штрихкод записан как %q, ожидалось «0200000000015»", got)
+	}
+	if got := allRows[firstDataRow][1]; got != "4600000000016" {
+		t.Errorf("штрихкод второй строки = %q, ожидалось «4600000000016»", got)
+	}
+	if got := allRows[firstDataRow+1][1]; got != "" {
+		t.Errorf("без штрихкода ячейка должна быть пустой, получено %q", got)
+	}
+
+	styleID, err := f.GetCellStyle(sheetName, "B3")
+	if err != nil {
+		t.Fatalf("GetCellStyle: %v", err)
+	}
+	style, err := f.GetStyle(styleID)
+	if err != nil {
+		t.Fatalf("GetStyle: %v", err)
+	}
+	if style.CustomNumFmt == nil || *style.CustomNumFmt != "@" {
+		t.Errorf("штрихкод должен быть в текстовом формате «@», получено %v", style.CustomNumFmt)
+	}
+}
+
+// Если штрихкод есть, а наличия нет, колонка всё равно встаёт второй.
+func TestExportToExcelBarcodeWithoutStock(t *testing.T) {
+	rows := []domain.ProductSupplyRow{{
+		OfferID: "A-1", Name: "Первый", OverallStatus: domain.StatusOK, Priority: 4,
+		Barcode:     "4600000000016",
+		ClusterData: map[string]domain.ClusterStockData{"Москва": {}},
+	}}
+
+	filePath, err := ExportToExcel(rows, []string{"Москва"}, Notes{}, 28, 25)
+	if err != nil {
+		t.Fatalf("ExportToExcel failed: %v", err)
+	}
+	defer func() {
+		_ = os.Remove(filePath)
+		_ = os.Remove(filepath.Dir(filePath))
+	}()
+
+	f, err := excelize.OpenFile(filePath)
+	if err != nil {
+		t.Fatalf("failed to open generated excel: %v", err)
+	}
+	defer func() { _ = f.Close() }()
+
+	allRows, err := f.GetRows(sheetName)
+	if err != nil {
+		t.Fatalf("failed to read rows: %v", err)
+	}
+	header := allRows[headerRow-1]
+	if header[1] != "Штрихкод EAN13" || header[2] != "Остаток FBS" {
+		t.Errorf("без наличия штрихкод должен стоять перед «Остаток FBS»: %v", header)
+	}
+}
+
+// Колонки штрихкода в листе нет — отчёт строится, причина видна в заметках.
+func TestExportToExcelBarcodeNote(t *testing.T) {
+	rows := []domain.ProductSupplyRow{{
+		OfferID: "A-1", Name: "Первый", OverallStatus: domain.StatusOK, Priority: 4,
+		ClusterData: map[string]domain.ClusterStockData{"Москва": {}},
+	}}
+	note := "в таблице нет колонки «Штрихкод EAN13»"
+
+	filePath, err := ExportToExcel(rows, []string{"Москва"}, Notes{Barcode: note}, 28, 25)
+	if err != nil {
+		t.Fatalf("ExportToExcel failed: %v", err)
+	}
+	defer func() {
+		_ = os.Remove(filePath)
+		_ = os.Remove(filepath.Dir(filePath))
+	}()
+
+	f, err := excelize.OpenFile(filePath)
+	if err != nil {
+		t.Fatalf("failed to open generated excel: %v", err)
+	}
+	defer func() { _ = f.Close() }()
+
+	summary, err := f.GetRows(summarySheet)
+	if err != nil {
+		t.Fatalf("failed to read summary sheet: %v", err)
+	}
+	foundNote := false
+	for _, row := range summary {
+		for _, cell := range row {
+			if strings.Contains(cell, "ВНИМАНИЕ") && strings.Contains(cell, note) {
+				foundNote = true
+			}
+		}
+	}
+	if !foundNote {
+		t.Errorf("на листе «Общая информация» нет предупреждения о штрихкодах")
+	}
+
+	legend, err := f.GetRows(legendSheet)
+	if err != nil {
+		t.Fatalf("failed to read legend: %v", err)
+	}
+	found := false
+	for _, row := range legend {
+		for _, cell := range row {
+			if strings.Contains(cell, note) {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Errorf("на листе «Легенда» нет причины отсутствия штрихкодов")
+	}
+}
+
 // Без данных о наличии раскладка обязана остаться прежней.
 func TestExportToExcelWithoutExternalStock(t *testing.T) {
 	rows := []domain.ProductSupplyRow{{
@@ -598,7 +806,7 @@ func TestExportToExcelWithoutExternalStock(t *testing.T) {
 		ClusterData: map[string]domain.ClusterStockData{"Москва": {}},
 	}}
 
-	filePath, err := ExportToExcel(rows, []string{"Москва"}, Notes{}, 28)
+	filePath, err := ExportToExcel(rows, []string{"Москва"}, Notes{}, 28, 25)
 	if err != nil {
 		t.Fatalf("ExportToExcel failed: %v", err)
 	}

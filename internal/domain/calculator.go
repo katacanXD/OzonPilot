@@ -12,7 +12,6 @@ func CalculateProductRow(
 	periodSales map[string]float64,
 	selectedClusters []string,
 	targetDays int,
-	leadTimeDays float64,
 ) ProductSupplyRow {
 	clusterData := make(map[string]ClusterStockData, len(selectedClusters))
 	totalSupply := 0
@@ -30,9 +29,9 @@ func CalculateProductRow(
 			allClustersEmpty = false
 		}
 
-		// Расчет целевого запаса под спрос кластера
-		safetyStock := sales * leadTimeDays
-		targetStock := (sales * float64(targetDays)) + safetyStock
+		// Целевой запас — ровно на targetDays дней спроса кластера. Никакого
+		// страхового запаса сверху нет: запас считается по флагу -postavka.
+		targetStock := sales * float64(targetDays)
 
 		deficit := targetStock - float64(stockFBO)
 		recSupply := 0

@@ -17,8 +17,6 @@ import (
 	"CLIForOZON/internal/stocktable"
 )
 
-const defaultLeadTimeDays = 3.0
-
 func main() {
 	// Значения по умолчанию берем из config.yaml, чтобы флаги и сохраненный
 	// конфиг не расходились. Ошибку чтения обрабатываем позже, когда настроен логгер.
@@ -70,12 +68,9 @@ func main() {
 		os.Exit(1)
 	}
 
-	leadTimeDays := defaultLeadTimeDays
 	slog.Info("Параметры расчета поставки",
-		"запас_дней", targetDays,
+		"поставка_дней", targetDays,
 		"окно_продаж_дней", windowDays,
-		"страховой_запас_дней", leadTimeDays,
-		"итого_дней_вперед", float64(targetDays)+leadTimeDays,
 	)
 
 	isAllClusters := strings.EqualFold(strings.TrimSpace(*clustersFlag), "all")
@@ -102,6 +97,7 @@ func main() {
 	var placementErr error
 	var stock *stocktable.Table
 	stockNote := ""
+	barcodeNote := ""
 	now := time.Now()
 
 	// Загрузка локального файла отчета о размещении при передаче флага
@@ -229,6 +225,12 @@ func main() {
 				stockNote = "наличие из таблицы не загружено: " + shortError(loadErr)
 			} else {
 				stock = t
+				if !t.HasBarcodeColumn() {
+					// Штрихкод — необязательный справочный столбец: без него
+					// отчёт строится, но причина видна в заметке.
+					barcodeNote = "в таблице нет колонки «Штрихкод EAN13»"
+					slog.Warn("В таблице наличия нет колонки штрихкода", "колонка", "Штрихкод EAN13")
+				}
 				slog.Info("Таблица наличия загружена")
 			}
 		}
@@ -257,7 +259,6 @@ func main() {
 				raw.PeriodSales,
 				selectedClusters,
 				targetDays,
-				leadTimeDays,
 			)
 			row.TotalFBOStock = raw.TotalFBO
 			row.TotalPeriodSales = raw.TotalPeriodSales
@@ -306,7 +307,8 @@ func main() {
 	reportPath, err := printer.ExportToExcel(rows, selectedClusters, printer.Notes{
 		Placement: placementNote,
 		Stock:     stockNote,
-	}, windowDays)
+		Barcode:   barcodeNote,
+	}, windowDays, targetDays)
 	if err != nil {
 		slog.Error("Не удалось создать Excel-отчет", "err", err)
 		os.Exit(1)

@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozonpilot.local/schemas/events-v1.json",
+  "title": "OzonPilot NDJSON event",
+  "description": "Одно событие прогресса. Один объект на строку stdout при -events=json.",
+  "type": "object",
+  "required": ["v", "ts", "event"],
+  "properties": {
+    "v": {
+      "const": 1,
+      "description": "Версия формата событий."
+    },
+    "ts": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "event": {
+      "enum": [
+        "run_started",
+        "phase",
+        "progress",
+        "warning",
+        "artifact",
+        "error",
+        "run_finished"
+      ]
+    },
+    "phase": {
+      "type": "string",
+      "description": "config | auth | placement | stock | catalog | sku | fbo_stocks | fbs_stocks | sales | calculate | excel | done"
+    },
+    "message": {
+      "type": "string"
+    },
+    "code": {
+      "type": "string"
+    },
+    "detail": {
+      "type": "string"
+    },
+    "kind": {
+      "enum": ["excel", "result_json"]
+    },
+    "path": {
+      "type": "string"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "duration_ms": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "current": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "total": {
+      "type": ["integer", "null"],
+      "minimum": 0
+    },
+    "unit": {
+      "type": "string"
+    },
+    "params": {
+      "type": "object",
+      "description": "Те же параметры, что в result.json.params, без секретов.",
+      "additionalProperties": true
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "event": { "const": "phase" } },
+        "required": ["event"]
+      },
+      "then": {
+        "required": ["phase", "message"]
+      }
+    },
+    {
+      "if": {
+        "properties": { "event": { "const": "progress" } },
+        "required": ["event"]
+      },
+      "then": {
+        "required": ["phase", "current"]
+      }
+    },
+    {
+      "if": {
+        "properties": { "event": { "const": "warning" } },
+        "required": ["event"]
+      },
+      "then": {
+        "required": ["message"]
+      }
+    },
+    {
+      "if": {
+        "properties": { "event": { "const": "artifact" } },
+        "required": ["event"]
+      },
+      "then": {
+        "required": ["kind", "path"]
+      }
+    },
+    {
+      "if": {
+        "properties": { "event": { "const": "error" } },
+        "required": ["event"]
+      },
+      "then": {
+        "required": ["code", "message"]
+      }
+    },
+    {
+      "if": {
+        "properties": { "event": { "const": "run_finished" } },
+        "required": ["event"]
+      },
+      "then": {
+        "required": ["ok", "duration_ms"]
+      }
+    },
+    {
+      "if": {
+        "properties": { "event": { "const": "run_started" } },
+        "required": ["event"]
+      },
+      "then": {
+        "required": ["params"]
+      }
+    }
+  ],
+  "additionalProperties": true
+}

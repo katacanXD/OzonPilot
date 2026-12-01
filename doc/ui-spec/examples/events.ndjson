@@ -1,0 +1,10 @@
+{"v":1,"ts":"2026-11-10T20:14:02+03:00","event":"run_started","params":{"mode":"online","window_days":28,"window_raw":"28","target_days":25,"target_raw":"25","clusters":["Москва","Санкт-Петербург"],"clusters_all":false,"placement_file":"C:\\Users\\Иван\\Downloads\\Стоимость размещения по товарам.xlsx","offline_file":null,"report_timeout_min":5,"debug":false}}
+{"v":1,"ts":"2026-11-10T20:14:02+03:00","event":"phase","phase":"config","message":"Чтение настроек"}
+{"v":1,"ts":"2026-11-10T20:14:03+03:00","event":"phase","phase":"auth","message":"Проверка ключей Ozon"}
+{"v":1,"ts":"2026-11-10T20:14:05+03:00","event":"phase","phase":"catalog","message":"Загрузка полного каталога товаров"}
+{"v":1,"ts":"2026-11-10T20:14:11+03:00","event":"phase","phase":"fbo_stocks","message":"Загрузка остатков FBO по кластерам"}
+{"v":1,"ts":"2026-11-10T20:14:40+03:00","event":"warning","message":"Не удалось автоматически получить отчёт о стоимости размещения: timeout; денежные колонки могут быть пустыми"}
+{"v":1,"ts":"2026-11-10T20:15:10+03:00","event":"phase","phase":"calculate","message":"Расчёт поставок по кластерам"}
+{"v":1,"ts":"2026-11-10T20:15:12+03:00","event":"phase","phase":"excel","message":"Формирование Excel-отчёта"}
+{"v":1,"ts":"2026-11-10T20:15:14+03:00","event":"artifact","kind":"excel","path":"C:\\Users\\Иван\\AppData\\Local\\OzonPilot\\reports\\ozon_supply_2026-11-10_20-14-02.xlsx"}
+{"v":1,"ts":"2026-11-10T20:15:14+03:00","event":"run_finished","ok":true,"duration_ms":72000}

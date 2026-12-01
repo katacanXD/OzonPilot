@@ -69,12 +69,15 @@ func TestExportURL(t *testing.T) {
 	}
 }
 
-const testCSV = `"А","Столбец 1","Название","Артикул WB/ozon","Офис","Гараж"
-"1","YBR","Амортизаторы задние YBR 125","Амортизаторы YBR","128",""
-"2","YBR","Багажник YBR125","","5",""
-"3","YBR","Глушитель YBR125","Глушитель YBR125","1 уценка",""
-"4","YBR","Ветровик","  Ветровик   кр. фары YBR  ","1 234",""
-"5","YBR","Товар без наличия","Нет остатка","",""
+const testCSV = `"А","Столбец 1","Название","Артикул WB/ozon","Офис","Гараж","Коммент","Штрихкод EAN13"
+"1","YBR","Амортизаторы задние YBR 125","Амортизаторы YBR","128","","",0200000000015
+"2","YBR","Багажник YBR125","","5","","",4600000000016
+"3","YBR","Глушитель YBR125","Глушитель YBR125","1 уценка","","",4600000000023
+"4","YBR","Ветровик","  Ветровик   кр. фары YBR  ","1 234","","",4600000000030
+"5","YBR","Товар без наличия","Нет остатка","","","",4600000000047
+"6","YBR","Товар без остатка, но со штрихкодом","Только код","","","",4600000000054
+"7","YBR","Дубль артикула","Дубль","2","","",4600000000061
+"8","YBR","Дубль артикула","Дубль","1","","",4600000000078
 `
 
 func TestParseCSV(t *testing.T) {
@@ -126,6 +129,64 @@ func TestParseCSVWithoutColumns(t *testing.T) {
 	}
 }
 
+// Штрихкод — необязательная колонка: без неё наличие грузится как раньше.
+func TestParseCSVWithoutBarcodeColumn(t *testing.T) {
+	csv := `"Название","Артикул WB/ozon","Офис"` + "\n" + `"Товар","ART-1","5"`
+	table, err := parseCSV(strings.NewReader(csv))
+	if err != nil {
+		t.Fatalf("parseCSV: %v", err)
+	}
+	if table.HasBarcodeColumn() {
+		t.Error("колонки штрихкода в листе нет, HasBarcodeColumn должен быть false")
+	}
+	if _, ok := table.Barcode("ART-1", "Товар"); ok {
+		t.Error("без колонки штрихкода значение найтись не должно")
+	}
+	cell, ok := table.Lookup("ART-1", "")
+	if !ok || cell.Qty == nil || *cell.Qty != 5 {
+		t.Errorf("наличие должно загрузиться без колонки штрихкода: %+v", cell)
+	}
+}
+
+func TestParseCSVBarcode(t *testing.T) {
+	table, err := parseCSV(strings.NewReader(testCSV))
+	if err != nil {
+		t.Fatalf("parseCSV: %v", err)
+	}
+	if !table.HasBarcodeColumn() {
+		t.Fatal("колонка «Штрихкод EAN13» не найдена")
+	}
+
+	tests := []struct {
+		offer, name string
+		want        string
+	}{
+		{"Амортизаторы YBR", "", "0200000000015"}, // ведущий ноль не должен потеряться
+		{"", "Багажник YBR125", "4600000000016"},  // запасной вариант по названию
+		{"Только код", "", "4600000000054"},       // «Офис» пуст, но код заполнен
+		{"дубль", "", "4600000000061"},            // дубль артикула: побеждает первый
+		{"Нет остатка", "", "4600000000047"},      // пустое наличие не мешает коду
+		{"Нет в таблице", "", ""},
+	}
+	for _, tt := range tests {
+		code, ok := table.Barcode(tt.offer, tt.name)
+		if tt.want == "" {
+			if ok {
+				t.Errorf("offer=%q name=%q: штрихкод не должен найтись, получено %q", tt.offer, tt.name, code)
+			}
+			continue
+		}
+		if !ok || code != tt.want {
+			t.Errorf("offer=%q name=%q: штрихкод = %q (найден %v), ожидалось %q", tt.offer, tt.name, code, ok, tt.want)
+		}
+	}
+
+	// Пустой «Офис» — строка не даёт наличия, но штрихкод из неё взят.
+	if cell, ok := table.Lookup("Только код", ""); ok {
+		t.Errorf("строка с пустым «Офис» не должна давать наличие: %+v", cell)
+	}
+}
+
 func TestApply(t *testing.T) {
 	table, err := parseCSV(strings.NewReader(testCSV))
 	if err != nil {
@@ -148,6 +209,15 @@ func TestApply(t *testing.T) {
 	}
 	if rows[2].ExternalStock != nil {
 		t.Errorf("для товара вне таблицы наличие должно быть nil: %+v", rows[2].ExternalStock)
+	}
+	if rows[0].Barcode != "0200000000015" {
+		t.Errorf("штрихкод по артикулу = %q, ожидалось «0200000000015»", rows[0].Barcode)
+	}
+	if rows[1].Barcode != "4600000000016" {
+		t.Errorf("штрихкод по названию = %q, ожидалось «4600000000016»", rows[1].Barcode)
+	}
+	if rows[2].Barcode != "" {
+		t.Errorf("для товара вне таблицы штрихкод должен быть пустым: %q", rows[2].Barcode)
 	}
 }
 

@@ -34,23 +34,31 @@ const (
 	colorTitle      = "1F3864" // тёмно-синий: титул отчета
 	colorBaseHeader = "2F5597" // синий: заголовки общих колонок
 	// «Продажи всего» — отдельная колонка, не привязанная к кластеру: у нее
-	// нейтральная заливка, чтобы не путать с блоками кластеров.
-	colorTotalFill = "F2F2F2"
-	colorTotalFont = "1F3864"
-	colorWhite     = "FFFFFF"
-	colorGrid      = "B4C6E7" // тонкая сетка: блоки кластеров различаются цветом, без толстых линий
+	// пыльно-бирюзовая гамма, чтобы не путать с блоками кластеров.
+	colorTotalHeader = "4E746D" // шапка колонки «Продажи всего»
+	colorTotalFill   = "CBE3DE" // тело колонки «Продажи всего»
+	colorTotalFont   = "1F4742" // шрифт колонки «Продажи всего»
+	// «Остаток FBO по всем складам» остаётся нейтральной светлой колонкой:
+	// бирюзовая гамма принадлежит только «Продажам всего».
+	colorAllStockFill = "F2F2F2"
+	colorAllStockFont = "1F3864"
+	colorWhite        = "FFFFFF"
+	colorGrid         = "B4C6E7" // тонкая сетка: блоки кластеров различаются цветом, без толстых линий
 )
 
 // Notes — оговорки, которые попадают на листы «Общая информация» и «Легенда».
 type Notes struct {
 	Placement string // данные о размещении не загружены
 	Stock     string // наличие из таблицы не загружено
+	Barcode   string // колонки «Штрихкод EAN13» в таблице нет
 }
 
-// columnLayout — позиции общих колонок до блоков кластеров. Наличие (если оно
-// включено) вставляется вторым столбцом и сдвигает всё правее, поэтому позиции
-// считаются один раз, а не зашиты числами в каждом обработчике отчёта.
+// columnLayout — позиции общих колонок до блоков кластеров. Штрихкод и наличие
+// (если они включены) вставляются сразу после артикула и сдвигают всё правее,
+// поэтому позиции считаются один раз, а не зашиты числами в каждом
+// обработчике отчёта.
 type columnLayout struct {
+	barcode   int // 0, если столбца штрихкода нет
 	external  int // 0, если столбца наличия нет
 	fbs       int
 	placement int
@@ -62,11 +70,15 @@ type columnLayout struct {
 	status    int
 }
 
-func layoutFor(withStock, hasOzonForecast bool) columnLayout {
+func layoutFor(withBarcode, withStock, hasOzonForecast bool) columnLayout {
 	l := columnLayout{fbs: 2}
-	if withStock {
-		l.external = 2
+	if withBarcode {
+		l.barcode = 2
 		l.fbs = 3
+	}
+	if withStock {
+		l.external = l.fbs
+		l.fbs++
 	}
 	l.placement = l.fbs + 1
 	l.cost = l.placement + 1
@@ -210,7 +222,14 @@ func (c *styleCache) id(spec cellSpec) (int, error) {
 // тогда причина попадает на лист «Общая информация» и в «Легенду».
 // windowDays — окно продаж: попадает в сводку, чтобы цифры отчета можно было
 // сверить с кабинетом.
-func ExportToExcel(rows []domain.ProductSupplyRow, selectedClusters []string, notes Notes, windowDays int) (string, error) {
+// targetDays — горизонт поставки: подставляется в названия колонок «Поставка
+// FBO на N дней», чтобы из шапки было видно, на сколько дней она рассчитана.
+func ExportToExcel(
+	rows []domain.ProductSupplyRow,
+	selectedClusters []string,
+	notes Notes,
+	windowDays, targetDays int,
+) (string, error) {
 	if len(rows) == 0 {
 		return "", fmt.Errorf("нет данных для экспорта")
 	}
@@ -232,7 +251,7 @@ func ExportToExcel(rows []domain.ProductSupplyRow, selectedClusters []string, no
 		return "", fmt.Errorf("не удалось переименовать лист Excel: %w", err)
 	}
 
-	layout := layoutFor(hasExternalStock(rows), hasOzonForecast(rows))
+	layout := layoutFor(hasBarcode(rows), hasExternalStock(rows), hasOzonForecast(rows))
 	layout.status = layout.allStock + len(selectedClusters)*3 + 1
 	columnCount := layout.status
 	lastColumn, err := excelize.ColumnNumberToName(columnCount)
@@ -242,7 +261,7 @@ func ExportToExcel(rows []domain.ProductSupplyRow, selectedClusters []string, no
 
 	styles := &styleCache{file: file, cache: make(map[cellSpec]int)}
 
-	if err := writeHeaders(file, styles, sheet, selectedClusters, layout, windowDays); err != nil {
+	if err := writeHeaders(file, styles, sheet, selectedClusters, layout, windowDays, targetDays); err != nil {
 		return "", err
 	}
 
@@ -291,11 +310,11 @@ func ExportToExcel(rows []domain.ProductSupplyRow, selectedClusters []string, no
 		return "", fmt.Errorf("не удалось включить вписывание при печати Excel: %w", err)
 	}
 
-	if err := writeSummarySheet(file, styles, rows, selectedClusters, windowDays, layout, notes); err != nil {
+	if err := writeSummarySheet(file, styles, rows, selectedClusters, windowDays, targetDays, layout, notes); err != nil {
 		return "", err
 	}
 
-	if err := writeLegend(file, styles, selectedClusters, layout, notes); err != nil {
+	if err := writeLegend(file, styles, selectedClusters, layout, notes, targetDays); err != nil {
 		return "", err
 	}
 	file.SetActiveSheet(0)
@@ -327,6 +346,16 @@ func reportFilename() (string, error) {
 func hasExternalStock(rows []domain.ProductSupplyRow) bool {
 	for _, row := range rows {
 		if row.ExternalStock != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// hasBarcode сообщает, есть ли в отчёте хоть один штрихкод из Google-таблицы.
+func hasBarcode(rows []domain.ProductSupplyRow) bool {
+	for _, row := range rows {
+		if strings.TrimSpace(row.Barcode) != "" {
 			return true
 		}
 	}
@@ -384,7 +413,7 @@ func writeSummarySheet(
 	styles *styleCache,
 	rows []domain.ProductSupplyRow,
 	clusters []string,
-	windowDays int,
+	windowDays, targetDays int,
 	layout columnLayout,
 	notes Notes,
 ) error {
@@ -430,6 +459,7 @@ func writeSummarySheet(
 		{"Позиций в отчёте", fmt.Sprintf("%d", len(rows))},
 		{"Кластеры в отчёте", strings.Join(clusters, ", ")},
 		{"Окно продаж", windowLabel(windowDays)},
+		{"Целевой запас", daysLabel(targetDays) + " — на столько дней рассчитаны колонки «Поставка FBO»"},
 		{"Остаток FBO по всем складам, шт", fmt.Sprintf("%d", s.totalStock)},
 		{"Платное хранение, шт", fmt.Sprintf("%d", s.paid)},
 		{"Списано за хранение, ₽", formatRub(s.spent)},
@@ -461,6 +491,12 @@ func writeSummarySheet(
 		items = append(items, struct{ label, value string }{"Данные о размещении", "получены из Ozon"})
 	} else {
 		items = append(items, struct{ label, value string }{"Данные о размещении", "ВНИМАНИЕ: " + notes.Placement})
+	}
+	if layout.barcode > 0 {
+		items = append(items, struct{ label, value string }{"Штрихкод EAN13", "загружен из Google-таблицы"})
+	}
+	if strings.TrimSpace(notes.Barcode) != "" {
+		items = append(items, struct{ label, value string }{"Штрихкод EAN13", "ВНИМАНИЕ: " + notes.Barcode})
 	}
 	if layout.external > 0 {
 		items = append(items, struct{ label, value string }{`Наличие "Офис"`, "загружено из Google-таблицы"})
@@ -552,9 +588,15 @@ func pluralDays(days int) string {
 	return "дней"
 }
 
-func buildHeaders(clusters []string, layout columnLayout, windowDays int) []string {
+func buildHeaders(clusters []string, layout columnLayout, windowDays, targetDays int) []string {
 	salesHeader := fmt.Sprintf("Продажи за %s FBS и FBO", daysLabel(windowDays))
+	// Горизонт поставки виден прямо в заголовке: иначе непонятно, на сколько
+	// дней рассчитана цифра и с каким запасом её сверять.
+	supplyHeader := fmt.Sprintf("Поставка FBO на %s", daysLabel(targetDays))
 	headers := []string{"Артикул (OfferID)"}
+	if layout.barcode > 0 {
+		headers = append(headers, "Штрихкод EAN13")
+	}
 	if layout.external > 0 {
 		headers = append(headers, `Наличие "Офис"`)
 	}
@@ -575,7 +617,7 @@ func buildHeaders(clusters []string, layout columnLayout, windowDays int) []stri
 			// колонок его имя не повторяется — так шапка читается компактнее.
 			salesHeader,
 			"Остаток FBO",
-			"Поставка FBO",
+			supplyHeader,
 		)
 	}
 	return append(headers, "Статус")
@@ -587,10 +629,10 @@ func writeHeaders(
 	sheet string,
 	clusters []string,
 	layout columnLayout,
-	windowDays int,
+	windowDays, targetDays int,
 ) error {
 	baseBand := cellSpec{fill: colorBaseHeader, font: colorWhite, align: "center", bold: true, size: headerFontSize}
-	totalBand := cellSpec{fill: colorBaseHeader, font: colorWhite, align: "center", bold: true, size: headerFontSize}
+	totalBand := cellSpec{fill: colorTotalHeader, font: colorWhite, align: "center", bold: true, size: headerFontSize}
 
 	// Артикул, наличие и остаток FBS — одиночные колонки, подписи группы у них
 	// нет: заливка нужна только ради ровной полосы.
@@ -643,7 +685,9 @@ func writeHeaders(
 	if err := file.SetCellValue(sheet, allStockCell, "Остаток"); err != nil {
 		return fmt.Errorf("не удалось записать заголовок группы Excel: %w", err)
 	}
-	if err := applyStyle(file, styles, sheet, allStockCell, allStockCell, totalBand); err != nil {
+	// «Остаток по всем складам» остаётся в синей шапке: пыльно-бирюзовая гамма
+	// только у «Продаж всего».
+	if err := applyStyle(file, styles, sheet, allStockCell, allStockCell, baseBand); err != nil {
 		return err
 	}
 
@@ -682,7 +726,7 @@ func writeHeaders(
 		}
 	}
 
-	headers := buildHeaders(clusters, layout, windowDays)
+	headers := buildHeaders(clusters, layout, windowDays, targetDays)
 	headerValues := make([]interface{}, len(headers))
 	for i, header := range headers {
 		headerValues[i] = header
@@ -700,6 +744,10 @@ func writeHeaders(
 		switch {
 		case col == layout.status:
 			spec.fill = colorTitle
+		case col == layout.total:
+			// «Продажи всего» — пыльно-бирюзовая колонка, и шапка у неё
+			// того же семейства, а не синяя.
+			spec.fill = colorTotalHeader
 		case col == layout.allStock:
 			// «Остаток» — сводная колонка, а не блок кластера.
 			spec.fill = colorBaseHeader
@@ -725,6 +773,11 @@ func buildColumnSpecs(clusters []string, layout columnLayout, columnCount int) [
 	specs := make([]cellSpec, columnCount+1)
 
 	specs[1] = cellSpec{fill: colorWhite, font: "000000", align: "left", bold: true}
+	// «Штрихкод» — текст: формат «@» не даёт Excel превратить 13 цифр в число
+	// и потерять ведущий ноль.
+	if layout.barcode > 0 {
+		specs[layout.barcode] = cellSpec{fill: colorWhite, font: "000000", align: "center", customFmt: "@"}
+	}
 	// «Наличие» — число или пояснение из таблицы; формат целый, чтобы фильтры
 	// Excel работали с числовыми значениями.
 	if layout.external > 0 {
@@ -753,8 +806,8 @@ func buildColumnSpecs(clusters []string, layout columnLayout, columnCount int) [
 		customFmt: "#,##0",
 	}
 	specs[layout.allStock] = cellSpec{
-		fill:      colorTotalFill,
-		font:      colorTotalFont,
+		fill:      colorAllStockFill,
+		font:      colorAllStockFont,
 		align:     "center",
 		bold:      true,
 		customFmt: "#,##0",
@@ -800,6 +853,9 @@ func writeDataRows(
 			placement = "-"
 		}
 		values := []interface{}{row.OfferID}
+		if layout.barcode > 0 {
+			values = append(values, barcodeValue(row.Barcode))
+		}
 		if layout.external > 0 {
 			values = append(values, externalValue(row.ExternalStock))
 		}
@@ -871,6 +927,16 @@ func externalValue(cell *domain.ExternalStockCell) interface{} {
 	return nil
 }
 
+// barcodeValue отдаёт штрихкод текстом: ведущий ноль EAN-13 при числовом
+// формате пропал бы, а 13 цифр Excel показал бы в экспоненте. Пустая строка
+// становится nil, чтобы ячейка осталась действительно пустой.
+func barcodeValue(code string) interface{} {
+	if strings.TrimSpace(code) == "" {
+		return nil
+	}
+	return code
+}
+
 func tint(base cellSpec, colors cellTint, bold bool) cellSpec {
 	base.fill = colors.fill
 	base.font = colors.font
@@ -898,6 +964,9 @@ func setLayout(file *excelize.File, clusters []string, layout columnLayout) erro
 		layout.total:     12.63,
 		layout.allStock:  12.63,
 	}
+	if layout.barcode > 0 {
+		widths[layout.barcode] = 15
+	}
 	if layout.external > 0 {
 		widths[layout.external] = 9
 	}
@@ -916,7 +985,9 @@ func setLayout(file *excelize.File, clusters []string, layout columnLayout) erro
 
 	for i := range clusters {
 		// Первая колонка блока — заказы, две следующие — остаток и поставка.
-		for offset, width := range []float64{12.63, 7.42, 7.42} {
+		// «Поставка FBO на N дней» — заголовок длиннее прежнего, поэтому
+		// колонка шире остатка: иначе подпись рвётся на три строки.
+		for offset, width := range []float64{12.63, 7.42, 9.5} {
 			column, err := excelize.ColumnNumberToName(layout.allStock + 1 + i*3 + offset)
 			if err != nil {
 				return fmt.Errorf("не удалось определить колонку Excel: %w", err)
@@ -935,7 +1006,7 @@ func setLayout(file *excelize.File, clusters []string, layout columnLayout) erro
 		return fmt.Errorf("не удалось настроить ширину столбца Excel: %w", err)
 	}
 
-	for row, height := range map[int]float64{groupRow: 16, headerRow: 25.2} {
+	for row, height := range map[int]float64{groupRow: 16, headerRow: 30} {
 		if err := file.SetRowHeight(sheetName, row, height); err != nil {
 			return fmt.Errorf("не удалось настроить высоту строки Excel: %w", err)
 		}
@@ -970,7 +1041,7 @@ func applyStyle(file *excelize.File, styles *styleCache, sheet, from, to string,
 }
 
 // writeLegend добавляет лист-расшифровку: без него смысл цветов неочевиден.
-func writeLegend(file *excelize.File, styles *styleCache, clusters []string, layout columnLayout, notes Notes) error {
+func writeLegend(file *excelize.File, styles *styleCache, clusters []string, layout columnLayout, notes Notes, targetDays int) error {
 	if _, err := file.NewSheet(legendSheet); err != nil {
 		return fmt.Errorf("не удалось создать лист легенды: %w", err)
 	}
@@ -1021,7 +1092,7 @@ func writeLegend(file *excelize.File, styles *styleCache, clusters []string, lay
 	}
 	if err := writeRow(
 		"Продажи всего",
-		"Оформлена отдельной серой колонкой: она не относится ни к одному кластеру, поэтому и не в гамме кластеров",
+		"Оформлена отдельной пыльно-бирюзовой колонкой: она не относится ни к одному кластеру, поэтому и не в гамме кластеров",
 		tint(plain, cellTint{fill: colorTotalFill, font: colorTotalFont}, true),
 	); err != nil {
 		return err
@@ -1044,9 +1115,13 @@ func writeLegend(file *excelize.File, styles *styleCache, clusters []string, lay
 	}
 
 	row++
+	supplyTitle := fmt.Sprintf("Поставка FBO на %s", daysLabel(targetDays))
 	if err := writeRow(
 		"КЛАСТЕРЫ — ЦВЕТ БЛОКА КОЛОНОК",
-		"Продажи за окно FBS и FBO · Остаток FBO · Поставка FBO. Продажи кластера считаются по кластеру назначения (куда уехал товар) и включают FBO + FBS",
+		fmt.Sprintf(
+			"Продажи за окно FBS и FBO · Остаток FBO · %s. Продажи кластера считаются по кластеру назначения (куда уехал товар) и включают FBO + FBS",
+			supplyTitle,
+		),
 		section,
 	); err != nil {
 		return err
@@ -1054,7 +1129,7 @@ func writeLegend(file *excelize.File, styles *styleCache, clusters []string, lay
 	for i, cluster := range clusters {
 		palette := paletteFor(i)
 		label := cellSpec{fill: palette.header, font: colorWhite, align: "left", bold: true}
-		if err := writeRow(cluster, "Продажи за окно FBS и FBO · Остаток FBO · Поставка FBO (акцентный цвет)", label); err != nil {
+		if err := writeRow(cluster, fmt.Sprintf("Продажи за окно FBS и FBO · Остаток FBO · %s (акцентный цвет)", supplyTitle), label); err != nil {
 			return err
 		}
 	}
@@ -1119,16 +1194,29 @@ func writeLegend(file *excelize.File, styles *styleCache, clusters []string, lay
 		return err
 	}
 
-	if layout.external > 0 || strings.TrimSpace(notes.Stock) != "" {
+	if layout.barcode > 0 || layout.external > 0 ||
+		strings.TrimSpace(notes.Stock) != "" || strings.TrimSpace(notes.Barcode) != "" {
 		row++
-		if err := writeRow("ВНЕШНЯЯ ТАБЛИЦА", `Наличие "Офис" из Google-таблицы продавца`, section); err != nil {
+		if err := writeRow("ВНЕШНЯЯ ТАБЛИЦА", "Данные из Google-таблицы продавца", section); err != nil {
 			return err
 		}
-		if err := writeRow(`Наличие "Офис"`, "колонка «Офис» листа наличия; пусто — товара нет в таблице; на расчёт поставок не влияет", plain); err != nil {
-			return err
+		if layout.barcode > 0 {
+			if err := writeRow("Штрихкод EAN13", "колонка «Штрихкод EAN13» листа наличия; пусто — товара нет в таблице или код не заполнен; на расчёт поставок не влияет", plain); err != nil {
+				return err
+			}
+		}
+		if layout.external > 0 {
+			if err := writeRow(`Наличие "Офис"`, "колонка «Офис» листа наличия; пусто — товара нет в таблице; на расчёт поставок не влияет", plain); err != nil {
+				return err
+			}
 		}
 		if strings.TrimSpace(notes.Stock) != "" {
 			if err := writeRow("ДАННЫЕ О НАЛИЧИИ НЕ ЗАГРУЖЕНЫ", notes.Stock, tint(plain, cellTint{fill: "FFC7CE", font: "9C0006"}, true)); err != nil {
+				return err
+			}
+		}
+		if strings.TrimSpace(notes.Barcode) != "" {
+			if err := writeRow("ШТРИХКОДЫ НЕ ЗАГРУЖЕНЫ", notes.Barcode, tint(plain, cellTint{fill: "FFC7CE", font: "9C0006"}, true)); err != nil {
 				return err
 			}
 		}

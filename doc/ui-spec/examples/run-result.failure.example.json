@@ -1,0 +1,25 @@
+{
+  "contract": 1,
+  "ok": false,
+  "generated_at": "2026-11-10T20:14:04+03:00",
+  "app": {
+    "name": "OzonPilot",
+    "version": "1.0.0",
+    "go_version": "go1.26"
+  },
+  "params": {
+    "mode": "online"
+  },
+  "report": null,
+  "summary": null,
+  "columns": null,
+  "rows": null,
+  "info": null,
+  "notes": null,
+  "error": {
+    "code": "AUTH_INVALID",
+    "message": "Ozon отклонил ключи (401/403)",
+    "detail": "unexpected API status code: 401",
+    "phase": "auth"
+  }
+}
